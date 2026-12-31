@@ -2,6 +2,9 @@
   static const splash = '/';
   static const onboarding = '/onboarding';
   static const roleSelection = '/role';
+  static const studentLogin = '/login/student';
+  static const counsellorLogin = '/login/counsellor';
+  static const register = '/register';
   static const student = '/student';
   static const studentHome = '/student/home';
   static const studentCheckIn = '/student/check-in';

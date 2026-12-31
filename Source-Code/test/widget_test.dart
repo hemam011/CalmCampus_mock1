@@ -14,7 +14,10 @@ void main() {
     await tester.pump(const Duration(milliseconds: 1300));
     await tester.pumpAndSettle();
 
-    expect(find.text('Check in with yourself'), findsOneWidget);
-    expect(find.text('Skip'), findsOneWidget);
+    expect(find.text('Welcome to CalmCampus'), findsOneWidget);
+    expect(find.text('Next'), findsOneWidget);
+    expect(find.text('Counsellor login'), findsOneWidget);
+    expect(find.text('Register'), findsOneWidget);
+    expect(find.text('Continue anonymously'), findsOneWidget);
   });
 }

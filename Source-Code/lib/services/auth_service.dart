@@ -16,6 +16,8 @@ class AuthService {
     return _auth ??= FirebaseAuth.instance;
   }
 
+  bool get isAvailable => _instance != null;
+
   Stream<User?> authStateChanges() {
     final auth = _instance;
     if (auth == null) return const Stream<User?>.empty();
@@ -28,6 +30,27 @@ class AuthService {
     final auth = _instance;
     if (auth == null) return null;
     return auth.signInAnonymously();
+  }
+
+  Future<UserCredential?> signInWithEmail({
+    required String email,
+    required String password,
+  }) async {
+    final auth = _instance;
+    if (auth == null) return null;
+    return auth.signInWithEmailAndPassword(email: email.trim(), password: password);
+  }
+
+  Future<UserCredential?> registerWithEmail({
+    required String name,
+    required String email,
+    required String password,
+  }) async {
+    final auth = _instance;
+    if (auth == null) return null;
+    final cred = await auth.createUserWithEmailAndPassword(email: email.trim(), password: password);
+    await cred.user?.updateDisplayName(name.trim());
+    return cred;
   }
 
   Future<void> signOut() async {

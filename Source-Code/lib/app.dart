@@ -6,6 +6,7 @@ import 'providers/app_state.dart';
 import 'routes/app_routes.dart';
 import 'screens/admin_screen.dart';
 import 'screens/anonymous_screen.dart';
+import 'screens/auth_screen.dart';
 import 'screens/calculator_screen.dart';
 import 'screens/counsellor_screen.dart';
 import 'screens/dashboard_screen.dart';
@@ -43,7 +44,43 @@ class _CalmCampusAppState extends State<CalmCampusApp> {
         ),
         GoRoute(
           path: AppRoutes.onboarding,
-          builder: (context, state) => OnboardingScreen(onComplete: _sessionService.setOnboardingSeen),
+          builder: (context, state) => OnboardingScreen(
+            onComplete: _sessionService.setOnboardingSeen,
+            onAnonymous: () async {
+              await _sessionService.setOnboardingSeen();
+              await _sessionService.setSelectedRole('anonymous');
+            },
+          ),
+        ),
+        GoRoute(
+          path: AppRoutes.studentLogin,
+          builder: (context, state) => AuthScreen(
+            mode: AuthMode.studentLogin,
+            onAuthenticated: (role) async {
+              await _sessionService.setOnboardingSeen();
+              await _sessionService.setSelectedRole(role);
+            },
+          ),
+        ),
+        GoRoute(
+          path: AppRoutes.counsellorLogin,
+          builder: (context, state) => AuthScreen(
+            mode: AuthMode.counsellorLogin,
+            onAuthenticated: (role) async {
+              await _sessionService.setOnboardingSeen();
+              await _sessionService.setSelectedRole(role);
+            },
+          ),
+        ),
+        GoRoute(
+          path: AppRoutes.register,
+          builder: (context, state) => AuthScreen(
+            mode: AuthMode.register,
+            onAuthenticated: (role) async {
+              await _sessionService.setOnboardingSeen();
+              await _sessionService.setSelectedRole(role);
+            },
+          ),
         ),
         GoRoute(
           path: AppRoutes.roleSelection,
