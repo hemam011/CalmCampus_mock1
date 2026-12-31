@@ -3,9 +3,11 @@ import 'package:go_router/go_router.dart';
 
 import '../routes/app_routes.dart';
 import '../services/auth_service.dart';
+import '../services/firestore_service.dart';
+import '../utils/validation_utils.dart';
 import '../widgets/common_widgets.dart';
 
-enum AuthMode { studentLogin, counsellorLogin, register }
+enum AuthMode { studentLogin, counsellorLogin, register, resetPassword }
 
 class AuthScreen extends StatefulWidget {
   const AuthScreen({
@@ -26,13 +28,17 @@ class _AuthScreenState extends State<AuthScreen> {
   final _nameController = TextEditingController();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
+  final _confirmPasswordController = TextEditingController();
   final AuthService _authService = AuthService();
+  final FirestoreService _firestoreService = FirestoreService();
 
   bool _loading = false;
   String _registerRole = 'student';
+  bool _obscurePassword = true;
 
   bool get _isRegister => widget.mode == AuthMode.register;
   bool get _isCounsellor => widget.mode == AuthMode.counsellorLogin;
+  bool get _isReset => widget.mode == AuthMode.resetPassword;
 
   String get _title {
     switch (widget.mode) {
@@ -42,6 +48,8 @@ class _AuthScreenState extends State<AuthScreen> {
         return 'Counsellor login';
       case AuthMode.register:
         return 'Create account';
+      case AuthMode.resetPassword:
+        return 'Reset password';
     }
   }
 
@@ -52,7 +60,9 @@ class _AuthScreenState extends State<AuthScreen> {
       case AuthMode.counsellorLogin:
         return 'Sign in to access the counsellor workspace.';
       case AuthMode.register:
-        return 'Create an account to save your CalmCampus journey.';
+        return 'Create a student account to save your CalmCampus journey.';
+      case AuthMode.resetPassword:
+        return 'Enter your email and we will send a password reset link.';
     }
   }
 
@@ -66,6 +76,7 @@ class _AuthScreenState extends State<AuthScreen> {
     _nameController.dispose();
     _emailController.dispose();
     _passwordController.dispose();
+    _confirmPasswordController.dispose();
     super.dispose();
   }
 
@@ -73,6 +84,11 @@ class _AuthScreenState extends State<AuthScreen> {
     if (!_formKey.currentState!.validate()) return;
     setState(() => _loading = true);
     try {
+      if (_isReset) {
+        await _sendReset();
+        return;
+      }
+
       if (!_authService.isAvailable) {
         await widget.onAuthenticated(_roleForMode);
         if (!mounted) return;
@@ -84,16 +100,47 @@ class _AuthScreenState extends State<AuthScreen> {
       }
 
       if (_isRegister) {
-        await _authService.registerWithEmail(
+        final cred = await _authService.registerWithEmail(
           name: _nameController.text,
           email: _emailController.text,
           password: _passwordController.text,
         );
+        final user = cred?.user;
+        if (user != null) {
+          await _firestoreService.createOrUpdateProfile(
+            UserProfile(
+              uid: user.uid,
+              name: _nameController.text.trim(),
+              email: _emailController.text.trim(),
+              role: _roleForMode,
+              createdAt: DateTime.now(),
+            ),
+          );
+        }
       } else {
-        await _authService.signInWithEmail(
+        final cred = await _authService.signInWithEmail(
           email: _emailController.text,
           password: _passwordController.text,
         );
+        final user = cred?.user;
+        if (user != null) {
+          final profile = await _firestoreService.fetchProfile(user.uid);
+          if (profile != null) {
+            await widget.onAuthenticated(profile.role);
+            if (!mounted) return;
+            _goToRole(profile.role);
+            return;
+          }
+          await _firestoreService.createOrUpdateProfile(
+            UserProfile(
+              uid: user.uid,
+              name: user.displayName ?? 'Student',
+              email: user.email ?? _emailController.text.trim(),
+              role: _roleForMode,
+              createdAt: DateTime.now(),
+            ),
+          );
+        }
       }
       await widget.onAuthenticated(_roleForMode);
       if (!mounted) return;
@@ -101,11 +148,27 @@ class _AuthScreenState extends State<AuthScreen> {
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not continue: $e')),
+        SnackBar(content: Text(ValidationUtils.authError(e))),
       );
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  Future<void> _sendReset() async {
+    if (!_authService.isAvailable) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Firebase is not configured yet. Add Firebase config to enable password recovery.')),
+      );
+      return;
+    }
+    await _authService.sendPasswordResetEmail(email: _emailController.text);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Password reset email sent. Check your inbox.')),
+    );
+    context.go(widget.mode == AuthMode.counsellorLogin ? AppRoutes.counsellorLogin : AppRoutes.studentLogin);
   }
 
   void _goToRole(String role) {
@@ -154,34 +217,43 @@ class _AuthScreenState extends State<AuthScreen> {
                         controller: _nameController,
                         textCapitalization: TextCapitalization.words,
                         decoration: const InputDecoration(labelText: 'Full name'),
-                        validator: (v) => (v == null || v.trim().isEmpty) ? 'Enter your name' : null,
+                        validator: ValidationUtils.name,
                       ),
                       const SizedBox(height: 12),
                     ],
                     TextFormField(
                       controller: _emailController,
                       keyboardType: TextInputType.emailAddress,
+                      autofillHints: const [AutofillHints.email],
                       decoration: const InputDecoration(labelText: 'Email'),
-                      validator: (v) {
-                        final value = v?.trim() ?? '';
-                        if (value.isEmpty) return 'Enter your email';
-                        if (!value.contains('@')) return 'Enter a valid email';
-                        return null;
-                      },
+                      validator: ValidationUtils.email,
                     ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: _passwordController,
-                      obscureText: true,
-                      decoration: const InputDecoration(labelText: 'Password'),
-                      validator: (v) {
-                        final value = v ?? '';
-                        if (value.isEmpty) return 'Enter your password';
-                        if (value.length < 6) return 'Password must be at least 6 characters';
-                        return null;
-                      },
-                    ),
+                    if (!_isReset) ...[
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: _passwordController,
+                        obscureText: _obscurePassword,
+                        autofillHints: const [AutofillHints.password],
+                        decoration: InputDecoration(
+                          labelText: 'Password',
+                          suffixIcon: IconButton(
+                            tooltip: _obscurePassword ? 'Show password' : 'Hide password',
+                            onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+                            icon: Icon(_obscurePassword ? Icons.visibility_off_rounded : Icons.visibility_rounded),
+                          ),
+                        ),
+                        validator: _isRegister ? ValidationUtils.password : ValidationUtils.signInPassword,
+                      ),
+                    ],
                     if (_isRegister) ...[
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: _confirmPasswordController,
+                        obscureText: _obscurePassword,
+                        decoration: const InputDecoration(labelText: 'Confirm password'),
+                        validator: (value) =>
+                            value != _passwordController.text ? 'Passwords do not match' : null,
+                      ),
                       const SizedBox(height: 16),
                       Text('Account type', style: Theme.of(context).textTheme.titleSmall),
                       const SizedBox(height: 8),
@@ -206,9 +278,21 @@ class _AuthScreenState extends State<AuthScreen> {
                       width: double.infinity,
                       child: FilledButton(
                         onPressed: _loading ? null : _submit,
-                        child: Text(_loading ? 'Please wait...' : (_isRegister ? 'Create account' : 'Sign in')),
+                        child: Text(_loading
+                            ? 'Please wait...'
+                            : (_isReset ? 'Send reset link' : (_isRegister ? 'Create account' : 'Sign in'))),
                       ),
                     ),
+                    if (_isRegister || (!_isReset && !_isCounsellor)) ...[
+                      const SizedBox(height: 8),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton(
+                          onPressed: () => context.go(AppRoutes.resetPassword),
+                          child: const Text('Forgot password?'),
+                        ),
+                      ),
+                    ],
                     if (!_authService.isAvailable) ...[
                       const SizedBox(height: 12),
                       Text(
@@ -221,12 +305,12 @@ class _AuthScreenState extends State<AuthScreen> {
               ),
             ),
             const SizedBox(height: 12),
-            if (!_isRegister)
+            if (!_isRegister && !_isReset)
               TextButton(
                 onPressed: () => context.go(AppRoutes.register),
                 child: const Text('Need an account? Register'),
               )
-            else
+            else if (_isRegister)
               TextButton(
                 onPressed: () => context.go(AppRoutes.studentLogin),
                 child: const Text('Already have an account? Student login'),

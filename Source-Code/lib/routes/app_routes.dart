@@ -5,6 +5,7 @@
   static const studentLogin = '/login/student';
   static const counsellorLogin = '/login/counsellor';
   static const register = '/register';
+  static const resetPassword = '/reset-password';
   static const student = '/student';
   static const studentHome = '/student/home';
   static const studentCheckIn = '/student/check-in';

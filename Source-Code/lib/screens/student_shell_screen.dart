@@ -2,15 +2,27 @@
 import 'package:go_router/go_router.dart';
 
 import '../routes/app_routes.dart';
+import '../services/auth_service.dart';
 
 class StudentShellScreen extends StatelessWidget {
-  const StudentShellScreen({super.key, required this.navigationShell, required this.onSwitchRole});
+  const StudentShellScreen({
+    super.key,
+    required this.navigationShell,
+    required this.onSwitchRole,
+  });
 
   final StatefulNavigationShell navigationShell;
   final Future<void> Function() onSwitchRole;
 
   void _onTap(int index) {
     navigationShell.goBranch(index, initialLocation: index == navigationShell.currentIndex);
+  }
+
+  Future<void> _signOut(BuildContext context) async {
+    final auth = AuthService();
+    await auth.signOut();
+    await onSwitchRole();
+    if (context.mounted) context.go(AppRoutes.studentLogin);
   }
 
   @override
@@ -26,6 +38,11 @@ class StudentShellScreen extends StatelessWidget {
             },
             icon: const Icon(Icons.swap_horiz_rounded),
             label: const Text('Switch role'),
+          ),
+          IconButton(
+            tooltip: 'Sign out',
+            onPressed: () => _signOut(context),
+            icon: const Icon(Icons.logout_rounded),
           ),
           const SizedBox(width: 8),
         ],

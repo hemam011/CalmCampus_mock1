@@ -83,6 +83,16 @@ class _CalmCampusAppState extends State<CalmCampusApp> {
           ),
         ),
         GoRoute(
+          path: AppRoutes.resetPassword,
+          builder: (context, state) => AuthScreen(
+            mode: AuthMode.resetPassword,
+            onAuthenticated: (role) async {
+              await _sessionService.setOnboardingSeen();
+              await _sessionService.setSelectedRole(role);
+            },
+          ),
+        ),
+        GoRoute(
           path: AppRoutes.roleSelection,
           builder: (context, state) => RoleSelectionScreen(
             onSelectRole: (role, _) async {

@@ -3,7 +3,8 @@ import 'package:flutter/foundation.dart';
 
 import 'firebase_bootstrap.dart';
 
-/// Lightweight auth wrapper. Works only when Firebase is configured/initialized.
+/// Firebase Authentication wrapper for CalmCampus.
+/// Safe to instantiate before Firebase config is added.
 class AuthService {
   AuthService({FirebaseAuth? auth}) {
     _auth = auth;
@@ -50,7 +51,14 @@ class AuthService {
     if (auth == null) return null;
     final cred = await auth.createUserWithEmailAndPassword(email: email.trim(), password: password);
     await cred.user?.updateDisplayName(name.trim());
+    await cred.user?.reload();
     return cred;
+  }
+
+  Future<void> sendPasswordResetEmail({required String email}) async {
+    final auth = _instance;
+    if (auth == null) return;
+    await auth.sendPasswordResetEmail(email: email.trim());
   }
 
   Future<void> signOut() async {
