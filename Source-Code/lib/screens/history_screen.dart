@@ -15,22 +15,32 @@ class HistoryScreen extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Mood history')),
-      body: SafeArea(
+      body: ScreenContainer(
         child: state.isLoading
             ? const Center(child: CircularProgressIndicator())
             : entries.isEmpty
-                ? const EmptyState(
-                    icon: Icons.history,
-                    title: 'No check-ins yet',
-                    message: 'Your saved mood check-ins will appear here so you can notice patterns over time.',
+                ? ListView(
+                    children: const [
+                      CalmCampusHeader(subtitle: 'Your reflections, in one place.'),
+                      SizedBox(height: 40),
+                      EmptyState(
+                        icon: Icons.self_improvement_outlined,
+                        title: 'No check-ins yet',
+                        message: 'Your saved mood check-ins will appear here so you can notice patterns over time.',
+                      ),
+                    ],
                   )
                 : ListView.separated(
-                    padding: const EdgeInsets.all(20),
-                    itemCount: entries.length,
-                    separatorBuilder: (context, index) => const SizedBox(height: 10),
+                    itemCount: entries.length + 1,
+                    separatorBuilder: (context, index) => const SizedBox(height: 12),
                     itemBuilder: (context, index) {
-                      final entry = entries[index];
+                      if (index == 0) {
+                        return const Padding(
+                          padding: EdgeInsets.only(bottom: 8),
+                          child: CalmCampusHeader(subtitle: 'Your reflections, in one place.'),
+                        );
+                      }
+                      final entry = entries[index - 1];
                       final emoji = AppConstants.moodOptions[entry.mood] ?? '🙂';
                       return SectionCard(
                         child: Column(
@@ -38,33 +48,40 @@ class HistoryScreen extends StatelessWidget {
                           children: [
                             Row(
                               children: [
-                                Text(emoji, style: const TextStyle(fontSize: 24)),
-                                const SizedBox(width: 10),
+                                Container(
+                                  width: 46,
+                                  height: 46,
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(color: colors.primaryContainer, borderRadius: BorderRadius.circular(14)),
+                                  child: Text(emoji, style: const TextStyle(fontSize: 22)),
+                                ),
+                                const SizedBox(width: 12),
                                 Expanded(
                                   child: Column(
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
                                       Text(entry.mood, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-                                      Text(formatDateTime(entry.createdAt), style: TextStyle(color: colors.onSurfaceVariant)),
+                                      const SizedBox(height: 2),
+                                      Text(formatDateTime(entry.createdAt), style: Theme.of(context).textTheme.bodySmall?.copyWith(color: colors.onSurfaceVariant)),
                                     ],
                                   ),
                                 ),
                                 IconButton(
                                   tooltip: 'Delete entry',
                                   onPressed: () => AppStateScope.read(context).deleteEntry(entry.id),
-                                  icon: const Icon(Icons.delete_outline),
+                                  icon: const Icon(Icons.delete_outline_rounded),
                                 ),
                               ],
                             ),
                             if (entry.note.isNotEmpty) ...[
-                              const SizedBox(height: 10),
-                              Text(entry.note),
+                              const SizedBox(height: 12),
+                              Text(entry.note, style: Theme.of(context).textTheme.bodyMedium),
                             ],
                             if (entry.activities.isNotEmpty) ...[
-                              const SizedBox(height: 10),
+                              const SizedBox(height: 12),
                               Wrap(
-                                spacing: 6,
-                                runSpacing: 6,
+                                spacing: 8,
+                                runSpacing: 8,
                                 children: [
                                   for (final activity in entry.activities)
                                     Chip(label: Text(activity), visualDensity: VisualDensity.compact),
