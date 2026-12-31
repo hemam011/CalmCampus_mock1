@@ -7,7 +7,14 @@ import '../services/firestore_service.dart';
 import '../utils/validation_utils.dart';
 import '../widgets/common_widgets.dart';
 
-enum AuthMode { studentLogin, counsellorLogin, register, resetPassword }
+enum AuthMode {
+  studentLogin,
+  studentRegister,
+  counsellorLogin,
+  counsellorRegister,
+  adminLogin,
+  resetPassword,
+}
 
 class AuthScreen extends StatefulWidget {
   const AuthScreen({
@@ -33,21 +40,31 @@ class _AuthScreenState extends State<AuthScreen> {
   final FirestoreService _firestoreService = FirestoreService();
 
   bool _loading = false;
-  String _registerRole = 'student';
   bool _obscurePassword = true;
 
-  bool get _isRegister => widget.mode == AuthMode.register;
-  bool get _isCounsellor => widget.mode == AuthMode.counsellorLogin;
+  bool get _isRegister => widget.mode == AuthMode.studentRegister || widget.mode == AuthMode.counsellorRegister;
+  bool get _isCounsellor => widget.mode == AuthMode.counsellorLogin || widget.mode == AuthMode.counsellorRegister;
+  bool get _isAdmin => widget.mode == AuthMode.adminLogin;
   bool get _isReset => widget.mode == AuthMode.resetPassword;
+
+  String get _role {
+    if (_isAdmin) return 'admin';
+    if (_isCounsellor) return 'counsellor';
+    return 'student';
+  }
 
   String get _title {
     switch (widget.mode) {
       case AuthMode.studentLogin:
         return 'Student login';
+      case AuthMode.studentRegister:
+        return 'Student registration';
       case AuthMode.counsellorLogin:
         return 'Counsellor login';
-      case AuthMode.register:
-        return 'Create account';
+      case AuthMode.counsellorRegister:
+        return 'Counsellor registration';
+      case AuthMode.adminLogin:
+        return 'Admin login';
       case AuthMode.resetPassword:
         return 'Reset password';
     }
@@ -57,18 +74,17 @@ class _AuthScreenState extends State<AuthScreen> {
     switch (widget.mode) {
       case AuthMode.studentLogin:
         return 'Sign in to access your check-ins and wellness resources.';
-      case AuthMode.counsellorLogin:
-        return 'Sign in to access the counsellor workspace.';
-      case AuthMode.register:
+      case AuthMode.studentRegister:
         return 'Create a student account to save your CalmCampus journey.';
+      case AuthMode.counsellorLogin:
+        return 'Counsellor access is separate and requires administrator approval.';
+      case AuthMode.counsellorRegister:
+        return 'Register as a counsellor. An administrator must approve your account before you can sign in.';
+      case AuthMode.adminLogin:
+        return 'Administrator sign-in for managing counsellor approvals and program settings.';
       case AuthMode.resetPassword:
         return 'Enter your email and we will send a password reset link.';
     }
-  }
-
-  String get _roleForMode {
-    if (_isRegister) return _registerRole;
-    return _isCounsellor ? 'counsellor' : 'student';
   }
 
   @override
@@ -90,69 +106,158 @@ class _AuthScreenState extends State<AuthScreen> {
       }
 
       if (!_authService.isAvailable) {
-        await widget.onAuthenticated(_roleForMode);
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Firebase not configured. Continuing in local demo mode.')),
-        );
-        _goToRole(_roleForMode);
+        await _handleDemoMode();
         return;
       }
 
       if (_isRegister) {
-        final cred = await _authService.registerWithEmail(
-          name: _nameController.text,
-          email: _emailController.text,
-          password: _passwordController.text,
-        );
-        final user = cred?.user;
-        if (user != null) {
-          await _firestoreService.createOrUpdateProfile(
-            UserProfile(
-              uid: user.uid,
-              name: _nameController.text.trim(),
-              email: _emailController.text.trim(),
-              role: _roleForMode,
-              createdAt: DateTime.now(),
-            ),
-          );
-        }
+        await _register();
       } else {
-        final cred = await _authService.signInWithEmail(
-          email: _emailController.text,
-          password: _passwordController.text,
-        );
-        final user = cred?.user;
-        if (user != null) {
-          final profile = await _firestoreService.fetchProfile(user.uid);
-          if (profile != null) {
-            await widget.onAuthenticated(profile.role);
-            if (!mounted) return;
-            _goToRole(profile.role);
-            return;
-          }
-          await _firestoreService.createOrUpdateProfile(
-            UserProfile(
-              uid: user.uid,
-              name: user.displayName ?? 'Student',
-              email: user.email ?? _emailController.text.trim(),
-              role: _roleForMode,
-              createdAt: DateTime.now(),
-            ),
-          );
-        }
+        await _login();
       }
-      await widget.onAuthenticated(_roleForMode);
-      if (!mounted) return;
-      _goToRole(_roleForMode);
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(ValidationUtils.authError(e))),
-      );
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ValidationUtils.authError(e))));
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  Future<void> _handleDemoMode() async {
+    if (widget.mode == AuthMode.counsellorRegister) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Firebase not configured. Counsellor approval can be tested after Firebase setup.')),
+      );
+      context.go(AppRoutes.counsellorPending);
+      return;
+    }
+    await widget.onAuthenticated(_role);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Firebase not configured. Continuing in local demo mode.')),
+    );
+    _goToRole(_role);
+  }
+
+  Future<void> _register() async {
+    final cred = await _authService.registerWithEmail(
+      name: _nameController.text,
+      email: _emailController.text,
+      password: _passwordController.text,
+    );
+    final user = cred?.user;
+    if (user == null) throw Exception('Registration failed.');
+
+    final status = _isCounsellor ? 'pending' : 'active';
+    await _firestoreService.createOrUpdateProfile(
+      UserProfile(
+        uid: user.uid,
+        name: _nameController.text.trim(),
+        email: _emailController.text.trim(),
+        role: _role,
+        status: status,
+        createdAt: DateTime.now(),
+      ),
+    );
+
+    if (_isCounsellor) {
+      await _authService.signOut();
+      if (!mounted) return;
+      context.go(AppRoutes.counsellorPending);
+      return;
+    }
+
+    await widget.onAuthenticated(_role);
+    if (!mounted) return;
+    _goToRole(_role);
+  }
+
+  Future<void> _login() async {
+    final cred = await _authService.signInWithEmail(
+      email: _emailController.text,
+      password: _passwordController.text,
+    );
+    final user = cred?.user;
+    if (user == null) throw Exception('Sign-in failed.');
+
+    var profile = await _firestoreService.fetchProfile(user.uid);
+    profile ??= await _bootstrapProfileFromAuth(
+      uid: user.uid,
+      name: user.displayName ?? _defaultNameForRole(_role),
+      email: user.email ?? _emailController.text.trim(),
+      role: _role,
+    );
+
+    // Secure role verification: account role must match the portal being used.
+    if (profile.role != _role) {
+      await _authService.signOut();
+      throw Exception(_wrongPortalMessage(profile.role));
+    }
+
+    // Counsellor approval gate.
+    if (profile.role == 'counsellor') {
+      if (profile.isPending) {
+        await _authService.signOut();
+        if (!mounted) return;
+        context.go(AppRoutes.counsellorPending);
+        return;
+      }
+      if (profile.isRejected) {
+        await _authService.signOut();
+        throw Exception('Counsellor access was not approved. Please contact the administrator.');
+      }
+    }
+
+    if (!profile.isActive) {
+      await _authService.signOut();
+      throw Exception('This account is not active. Please contact support.');
+    }
+
+    await widget.onAuthenticated(profile.role);
+    if (!mounted) return;
+    _goToRole(profile.role);
+  }
+
+  String _defaultNameForRole(String role) {
+    switch (role) {
+      case 'admin':
+        return 'Administrator';
+      case 'counsellor':
+        return 'Counsellor';
+      default:
+        return 'Student';
+    }
+  }
+
+  String _wrongPortalMessage(String actualRole) {
+    switch (actualRole) {
+      case 'counsellor':
+        return 'This is a counsellor account. Please use counsellor login.';
+      case 'admin':
+        return 'This is an administrator account. Please use admin login.';
+      default:
+        return 'This is a student account. Please use student login.';
+    }
+  }
+
+  Future<UserProfile> _bootstrapProfileFromAuth({
+    required String uid,
+    required String name,
+    required String email,
+    required String role,
+  }) async {
+    // Only bootstrap student/admin as active by default; counsellors remain pending.
+    final profile = UserProfile(
+      uid: uid,
+      name: name,
+      email: email,
+      role: role,
+      status: role == 'counsellor' ? 'pending' : 'active',
+      createdAt: DateTime.now(),
+    );
+    await _firestoreService.createOrUpdateProfile(profile);
+    return profile;
   }
 
   Future<void> _sendReset() async {
@@ -168,7 +273,7 @@ class _AuthScreenState extends State<AuthScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Password reset email sent. Check your inbox.')),
     );
-    context.go(widget.mode == AuthMode.counsellorLogin ? AppRoutes.counsellorLogin : AppRoutes.studentLogin);
+    context.go(AppRoutes.studentLogin);
   }
 
   void _goToRole(String role) {
@@ -251,26 +356,14 @@ class _AuthScreenState extends State<AuthScreen> {
                         controller: _confirmPasswordController,
                         obscureText: _obscurePassword,
                         decoration: const InputDecoration(labelText: 'Confirm password'),
-                        validator: (value) =>
-                            value != _passwordController.text ? 'Passwords do not match' : null,
+                        validator: (value) => value != _passwordController.text ? 'Passwords do not match' : null,
                       ),
-                      const SizedBox(height: 16),
-                      Text('Account type', style: Theme.of(context).textTheme.titleSmall),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        children: [
-                          ChoiceChip(
-                            label: const Text('Student'),
-                            selected: _registerRole == 'student',
-                            onSelected: (_) => setState(() => _registerRole = 'student'),
-                          ),
-                          ChoiceChip(
-                            label: const Text('Counsellor'),
-                            selected: _registerRole == 'counsellor',
-                            onSelected: (_) => setState(() => _registerRole = 'counsellor'),
-                          ),
-                        ],
+                    ],
+                    if (_isCounsellor && _isRegister) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        'After registration, your account will be reviewed by an administrator.',
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(color: colors.onSurfaceVariant),
                       ),
                     ],
                     const SizedBox(height: 20),
@@ -283,7 +376,7 @@ class _AuthScreenState extends State<AuthScreen> {
                             : (_isReset ? 'Send reset link' : (_isRegister ? 'Create account' : 'Sign in'))),
                       ),
                     ),
-                    if (_isRegister || (!_isReset && !_isCounsellor)) ...[
+                    if (!_isReset) ...[
                       const SizedBox(height: 8),
                       Align(
                         alignment: Alignment.centerRight,
@@ -296,7 +389,7 @@ class _AuthScreenState extends State<AuthScreen> {
                     if (!_authService.isAvailable) ...[
                       const SizedBox(height: 12),
                       Text(
-                        'Firebase is not configured yet. You can still continue in local demo mode.',
+                        'Firebase is not configured yet. Local demo mode allows navigation for testing.',
                         style: Theme.of(context).textTheme.bodySmall?.copyWith(color: colors.onSurfaceVariant),
                       ),
                     ],
@@ -305,19 +398,41 @@ class _AuthScreenState extends State<AuthScreen> {
               ),
             ),
             const SizedBox(height: 12),
-            if (!_isRegister && !_isReset)
-              TextButton(
-                onPressed: () => context.go(AppRoutes.register),
-                child: const Text('Need an account? Register'),
-              )
-            else if (_isRegister)
-              TextButton(
-                onPressed: () => context.go(AppRoutes.studentLogin),
-                child: const Text('Already have an account? Student login'),
-              ),
+            ..._footerLinks(context),
           ],
         ),
       ),
     );
+  }
+
+  List<Widget> _footerLinks(BuildContext context) {
+    switch (widget.mode) {
+      case AuthMode.studentLogin:
+        return [
+          TextButton(onPressed: () => context.go(AppRoutes.studentRegister), child: const Text('New student? Create an account')),
+          TextButton(onPressed: () => context.go(AppRoutes.counsellorLogin), child: const Text('Counsellor login')),
+        ];
+      case AuthMode.studentRegister:
+        return [
+          TextButton(onPressed: () => context.go(AppRoutes.studentLogin), child: const Text('Already have a student account? Sign in')),
+        ];
+      case AuthMode.counsellorLogin:
+        return [
+          TextButton(onPressed: () => context.go(AppRoutes.counsellorRegister), child: const Text('New counsellor? Request access')),
+          TextButton(onPressed: () => context.go(AppRoutes.studentLogin), child: const Text('Student login')),
+        ];
+      case AuthMode.counsellorRegister:
+        return [
+          TextButton(onPressed: () => context.go(AppRoutes.counsellorLogin), child: const Text('Already registered? Counsellor sign in')),
+        ];
+      case AuthMode.adminLogin:
+        return [
+          TextButton(onPressed: () => context.go(AppRoutes.studentLogin), child: const Text('Student login')),
+        ];
+      case AuthMode.resetPassword:
+        return [
+          TextButton(onPressed: () => context.go(AppRoutes.studentLogin), child: const Text('Back to student login')),
+        ];
+    }
   }
 }

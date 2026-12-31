@@ -2,6 +2,7 @@
 import 'package:go_router/go_router.dart';
 
 import '../routes/app_routes.dart';
+import '../services/auth_service.dart';
 import '../widgets/common_widgets.dart';
 import '../theme/app_theme.dart';
 
@@ -9,6 +10,12 @@ class CounsellorScreen extends StatelessWidget {
   const CounsellorScreen({super.key, required this.onSwitchRole});
 
   final Future<void> Function() onSwitchRole;
+
+  Future<void> _signOut(BuildContext context) async {
+    await AuthService().signOut();
+    await onSwitchRole();
+    if (context.mounted) context.go(AppRoutes.counsellorLogin);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -19,7 +26,7 @@ class CounsellorScreen extends StatelessWidget {
           children: [
             Row(
               children: [
-                const Expanded(child: CalmCampusHeader(subtitle: 'Counsellor workspace')),
+                const Expanded(child: CalmCampusHeader(subtitle: 'Verified counsellor workspace')),
                 TextButton.icon(
                   onPressed: () async {
                     await onSwitchRole();
@@ -27,6 +34,11 @@ class CounsellorScreen extends StatelessWidget {
                   },
                   icon: const Icon(Icons.swap_horiz_rounded),
                   label: const Text('Switch role'),
+                ),
+                IconButton(
+                  tooltip: 'Sign out',
+                  onPressed: () => _signOut(context),
+                  icon: const Icon(Icons.logout_rounded),
                 ),
               ],
             ),
@@ -36,10 +48,16 @@ class CounsellorScreen extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Support overview', style: Theme.of(context).textTheme.titleLarge),
+                  Row(
+                    children: [
+                      Icon(Icons.verified_rounded, color: colors.primary),
+                      const SizedBox(width: 8),
+                      Text('Approved counsellor access', style: Theme.of(context).textTheme.titleLarge),
+                    ],
+                  ),
                   const SizedBox(height: 8),
                   Text(
-                    'This space is ready for counsellor-facing tools like check-in review, follow-ups, and supportive outreach.',
+                    'This workspace is only available to counsellor accounts approved by an administrator.',
                     style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: colors.onSurfaceVariant),
                   ),
                 ],

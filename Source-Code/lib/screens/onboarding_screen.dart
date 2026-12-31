@@ -34,9 +34,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       body: 'Track how you feel with quick, private mood check-ins and gentle self-care tools.',
     ),
     (
-      icon: Icons.support_agent_rounded,
-      title: 'Support that fits you',
-      body: 'Sign in as a student or counsellor, create an account, or continue anonymously.',
+      icon: Icons.verified_user_rounded,
+      title: 'Safe, role-based support',
+      body: 'Students and counsellors have separate sign-in. Counsellor access is verified by an administrator.',
     ),
   ];
 
@@ -74,7 +74,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 ),
               ),
               SizedBox(
-                height: 360,
+                height: 340,
                 child: PageView.builder(
                   controller: _controller,
                   itemCount: _pages.length,
@@ -139,6 +139,15 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     OutlinedButton.icon(
                       onPressed: () async {
                         await widget.onComplete();
+                        if (context.mounted) context.go(AppRoutes.studentRegister);
+                      },
+                      icon: const Icon(Icons.person_add_alt_1_rounded),
+                      label: const Text('Student registration'),
+                    ),
+                    const SizedBox(height: 10),
+                    OutlinedButton.icon(
+                      onPressed: () async {
+                        await widget.onComplete();
                         if (context.mounted) context.go(AppRoutes.counsellorLogin);
                       },
                       icon: const Icon(Icons.support_agent_rounded),
@@ -148,10 +157,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     OutlinedButton.icon(
                       onPressed: () async {
                         await widget.onComplete();
-                        if (context.mounted) context.go(AppRoutes.register);
+                        if (context.mounted) context.go(AppRoutes.counsellorRegister);
                       },
-                      icon: const Icon(Icons.person_add_alt_1_rounded),
-                      label: const Text('Register'),
+                      icon: const Icon(Icons.verified_user_outlined),
+                      label: const Text('Counsellor registration (approval required)'),
                     ),
                     const SizedBox(height: 4),
                     TextButton.icon(
@@ -162,6 +171,13 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                       },
                       icon: const Icon(Icons.visibility_off_rounded),
                       label: const Text('Continue anonymously'),
+                    ),
+                    TextButton(
+                      onPressed: () async {
+                        await widget.onComplete();
+                        if (context.mounted) context.go(AppRoutes.adminLogin);
+                      },
+                      child: const Text('Administrator login'),
                     ),
                   ],
                 ),

@@ -10,21 +10,32 @@ class UserProfile {
     required this.name,
     required this.email,
     required this.role,
+    required this.status,
     required this.createdAt,
   });
 
   final String uid;
   final String name;
   final String email;
-  final String role;
+  final String role; // student | counsellor | admin
+  final String status; // active | pending | rejected
   final DateTime createdAt;
+
+  bool get isActive => status == 'active';
+  bool get isPending => status == 'pending';
+  bool get isRejected => status == 'rejected';
+  bool get isStudent => role == 'student';
+  bool get isCounsellor => role == 'counsellor';
+  bool get isAdmin => role == 'admin';
 
   Map<String, dynamic> toJson() => {
         'uid': uid,
         'name': name,
         'email': email,
         'role': role,
+        'status': status,
         'createdAt': Timestamp.fromDate(createdAt),
+        'updatedAt': FieldValue.serverTimestamp(),
       };
 
   factory UserProfile.fromJson(Map<String, dynamic> json) {
@@ -34,7 +45,8 @@ class UserProfile {
       name: json['name'] as String? ?? '',
       email: json['email'] as String? ?? '',
       role: json['role'] as String? ?? 'student',
-      createdAt: created is Timestamp ? created.toDate() : DateTime.now(),
+      status: json['status'] as String? ?? 'active',
+      createdAt: created is Timestamp ? created.toDate() : DateTime.tryParse(created?.toString() ?? '') ?? DateTime.now(),
     );
   }
 }
@@ -52,6 +64,8 @@ class FirestoreService {
     if (!FirebaseBootstrap.initialized) return null;
     return _firestore ??= FirebaseFirestore.instance;
   }
+
+  bool get isAvailable => _instance != null;
 
   DocumentReference<Map<String, dynamic>>? _profileDoc(String userId) {
     final db = _instance;
@@ -75,16 +89,38 @@ class FirestoreService {
     final doc = _profileDoc(userId);
     if (doc == null) return null;
     final snapshot = await doc.get();
-    if (!snapshot.exists || snapshot.data() == null) return null;
-    return UserProfile.fromJson(snapshot.data()!);
+    final data = snapshot.data();
+    if (!snapshot.exists || data == null) return null;
+    return UserProfile.fromJson(data);
   }
 
   Stream<UserProfile?> watchProfile(String userId) {
     final doc = _profileDoc(userId);
     if (doc == null) return const Stream<UserProfile?>.empty();
-    return doc.snapshots().map((snapshot) => snapshot.exists && snapshot.data() != null
-        ? UserProfile.fromJson(snapshot.data()!)
-        : null);
+    return doc.snapshots().map((snapshot) {
+      final data = snapshot.data();
+      if (!snapshot.exists || data == null) return null;
+      return UserProfile.fromJson(data);
+    });
+  }
+
+  Future<List<UserProfile>> fetchPendingCounsellors() async {
+    final db = _instance;
+    if (db == null) return const [];
+    final snapshot = await db
+        .collection('users')
+        .where('role', isEqualTo: 'counsellor')
+        .where('status', isEqualTo: 'pending')
+        .get();
+    final items = snapshot.docs.map((d) => UserProfile.fromJson(d.data())).toList();
+    items.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return items;
+  }
+
+  Future<void> updateCounsellorStatus({required String uid, required String status}) async {
+    final doc = _profileDoc(uid);
+    if (doc == null) return;
+    await doc.set({'status': status, 'updatedAt': FieldValue.serverTimestamp()}, SetOptions(merge: true));
   }
 
   Future<void> saveMoodEntry({required String userId, required MoodEntry entry}) async {
