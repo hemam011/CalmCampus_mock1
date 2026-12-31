@@ -30,6 +30,13 @@
     return null;
   }
 
+  static String? counsellingMessage(String? value) {
+    final text = (value ?? '').trim();
+    if (text.length < 10) return 'Please share at least 10 characters so a counsellor can support you';
+    if (text.length > 2000) return 'Please keep your message under 2000 characters';
+    return null;
+  }
+
   static String authError(Object error) {
     final message = error.toString().replaceFirst('FirebaseAuthException(', '').replaceFirst(')', '');
     if (message.contains('weak-password')) return 'Password is too weak. Use 8+ characters with letters and numbers.';

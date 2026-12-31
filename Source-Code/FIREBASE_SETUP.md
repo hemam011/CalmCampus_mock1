@@ -23,6 +23,7 @@ flutter run -d chrome --web-port=8080 `
 - Enable **Authentication → Sign-in method → Email/Password**.
 - Create **Cloud Firestore** and deploy `Source-Code/firestore.rules`.
 - User profiles are stored at `users/{uid}`; mood entries at `users/{uid}/mood_entries/{entryId}`.
+- Counselling appointments are stored at `appointments/{appointmentId}`. Students can view their own appointments live, reschedule or cancel active bookings, and approved counsellors/admins can update booking status.
 - Firestore rules block users from setting their own role to `counsellor` (active) or `admin`, and block editing `role`/`status` fields. Role changes are restricted to administrators.
 
 ## Counsellor approval & admin access
@@ -34,3 +35,10 @@ flutter run -d chrome --web-port=8080 `
   1. Set the `admin: true` custom auth claim on the admin user (`admin.auth().setCustomUserClaims(uid, { admin: true })`).
   2. Create `users/{uid}` with `role: 'admin'`, `status: 'active'`, `uid`, `name`, and `email`.
 - Deploy Firestore indexes if prompted for the `role` + `status` query used on `/admin` (or create a composite index on `role` ASC, `status` ASC for the `users` collection).
+
+## Anonymous access
+- Enable **Authentication → Sign-in method → Anonymous** in Firebase Console.
+- On anonymous entry, `AuthService.signInAnonymously()` creates an anonymous UID and `anonymous_sessions/{uid}` stores only `uid`, a generated `pseudonym` (`CC-XXXX-XXXX`), `role: 'anonymous'`, and `createdAt`.
+- Anonymous mood check-ins are stored at `anonymous_sessions/{uid}/mood_entries/{entryId}` and mirrored locally under a separate SharedPreferences key.
+- Counselling requests are stored at `counselling_requests/{requestId}` with the pseudonymous ID, topic, message, and `status: 'pending'`; no name or contact details are collected.
+- Firestore rules restrict anonymous sessions and requests to their own UID and allow administrators or approved counsellors to review requests and mark them `reviewed`.

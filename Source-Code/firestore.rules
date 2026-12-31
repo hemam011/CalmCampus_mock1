@@ -1,4 +1,4 @@
-﻿rules_version = '2';
+rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     function isSignedIn() {
@@ -9,18 +9,74 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
-    function isAdmin() {
-      return isSignedIn() && request.auth.token.admin == true;
+    function isNonAnonymous() {
+      return isSignedIn()
+        && request.auth.token.firebase.sign_in_provider != 'anonymous';
     }
 
+    function isAdmin() {
+      return isNonAnonymous() && request.auth.token.admin == true;
+    }
+
+    function isApprovedCounsellor() {
+      return isNonAnonymous()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'counsellor'
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'active';
+    }
+
+    function isValidMoodEntry(data) {
+      return data.keys().hasOnly(['id', 'mood', 'note', 'createdAt', 'activities'])
+        && data.id is string
+        && data.mood in ['Great', 'Good', 'Okay', 'Low', 'Stressed']
+        && data.note is string
+        && data.note.size() <= 2000
+        && data.createdAt is string
+        && data.activities is list
+        && data.activities.size() <= 10;
+    }
+
+    function isValidMeetingLink(link) {
+      return link == ''
+        || (link is string
+          && link.matches('^https://(meet\\.google\\.com|zoom\\.us|[a-z0-9-]+\\.zoom\\.us|teams\\.microsoft\\.com|[a-z0-9-]+\\.teams\\.microsoft\\.com|meet\\.calmcampus\\.edu)/.*$'));
+    }
+
+    function isValidAppointment(data) {
+      return data.keys().hasOnly([
+          'id', 'studentId', 'topic', 'dateLabel', 'slotLabel', 'mode',
+          'counsellorId', 'counsellorName', 'notes', 'status', 'meetingLink',
+          'participantIds', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string
+        && data.studentId is string
+        && data.topic is string
+        && data.dateLabel is string
+        && data.slotLabel is string
+        && data.mode in ['Online', 'Offline']
+        && data.counsellorId is string
+        && data.counsellorName is string
+        && data.notes is string
+        && data.notes.size() <= 1000
+        && data.status in ['pending', 'upcoming', 'confirmed', 'rescheduled', 'completed', 'cancelled']
+        && (!('meetingLink' in data) || isValidMeetingLink(data.meetingLink))
+        && (!('participantIds' in data) || data.participantIds is list)
+        && data.createdAt is string;
+    }
+
+    // Student, counsellor, and admin profiles.
     match /users/{userId} {
-      // Users can read their own profile; admins can read counsellor profiles for approval.
-      allow read: if isOwner(userId) || (isAdmin() && resource.data.role == 'counsellor');
+      // Users can read their own profile; admins can read counsellor profiles for approval;
+      // signed-in users can browse approved counsellor profiles in the directory.
+      allow read: if isOwner(userId)
+        || (isAdmin() && resource.data.role == 'counsellor')
+        || (isSignedIn() && resource.data.role == 'counsellor' && resource.data.status == 'active');
 
       // Profiles are created with a locked role and approval status:
       // students are active immediately, counsellors must start as pending,
-      // and admin accounts are provisioned with the admin custom claim.
+      // and admin accounts require the admin custom claim.
       allow create: if isOwner(userId)
+        && isNonAnonymous()
         && request.resource.data.uid == userId
         && (
           (request.resource.data.role == 'student' && request.resource.data.status == 'active')
@@ -28,11 +84,18 @@ service cloud.firestore {
           || (isAdmin() && request.resource.data.role == 'admin' && request.resource.data.status == 'active')
         );
 
-      // Users may only edit non-privileged profile fields. Only an admin may approve
-      // or reject a pending counsellor account.
+      // Users may only edit non-privileged profile fields. Approved counsellors may edit
+      // their own schedule. Only an admin may approve or reject a counsellor account.
       allow update: if (
         isOwner(userId)
+        && isNonAnonymous()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'email', 'updatedAt'])
+      ) || (
+        isOwner(userId)
+        && isApprovedCounsellor()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['availability', 'bookingModes', 'updatedAt'])
+        && request.resource.data.availability is list
+        && request.resource.data.bookingModes is list
       ) || (
         isAdmin()
         && resource.data.role == 'counsellor'
@@ -42,10 +105,139 @@ service cloud.firestore {
 
       allow delete: if false;
 
-      // Only the authenticated user can read/write their own mood entries.
+      // Student mood entries are strictly private to the owning non-anonymous user.
       match /mood_entries/{entryId} {
-        allow read, write: if isOwner(userId);
+        allow read, delete: if isOwner(userId) && isNonAnonymous();
+        allow create, update: if isOwner(userId) && isNonAnonymous() && isValidMoodEntry(request.resource.data);
       }
+
+      // Per-user campus event RSVPs are private to the owning non-anonymous user.
+      match /event_rsvps/{eventId} {
+        allow read, write, delete: if isOwner(userId) && isNonAnonymous();
+      }
+    }
+
+    // Firebase anonymous auth accounts store only a pseudonymous ID and role.
+    match /anonymous_sessions/{sessionId} {
+      allow read: if isOwner(sessionId);
+      allow create, update: if isOwner(sessionId)
+        && request.resource.data.uid == sessionId
+        && request.resource.data.role == 'anonymous'
+        && request.resource.data.keys().hasOnly(['uid', 'pseudonym', 'role', 'createdAt'])
+        && request.resource.data.pseudonym is string
+        && request.resource.data.pseudonym.matches('^CC-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$');
+      allow delete: if false;
+
+      // Anonymous mood check-ins are strictly private to that anonymous UID.
+      match /mood_entries/{entryId} {
+        allow read, delete: if isOwner(sessionId);
+        allow create, update: if isOwner(sessionId) && isValidMoodEntry(request.resource.data);
+      }
+    }
+
+    // Counselling requests carry a pseudonymous ID instead of personal contact details.
+    match /counselling_requests/{requestId} {
+      allow create: if isSignedIn()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.keys().hasOnly(['id', 'uid', 'pseudonym', 'topic', 'message', 'status', 'createdAt'])
+        && request.resource.data.pseudonym is string
+        && request.resource.data.pseudonym.matches('^CC-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$')
+        && request.resource.data.topic is string
+        && request.resource.data.message is string
+        && request.resource.data.message.size() >= 10
+        && request.resource.data.message.size() <= 2000;
+
+      allow read: if (isSignedIn() && resource.data.uid == request.auth.uid)
+        || isAdmin()
+        || isApprovedCounsellor();
+
+      allow update: if (isAdmin() || isApprovedCounsellor())
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
+        && request.resource.data.status in ['pending', 'reviewed'];
+
+      allow delete: if false;
+    }
+
+    // Searchable wellness articles are readable by signed-in users and managed by admins.
+    match /wellness_articles/{articleId} {
+      allow read: if isSignedIn();
+      allow create, update, delete: if isAdmin()
+        && (request.method == 'delete' || (
+          request.resource.data.keys().hasOnly(['id', 'title', 'category', 'summary', 'content', 'readTime', 'updatedAt'])
+          && request.resource.data.title is string
+          && request.resource.data.category in ['Stress', 'Relationships', 'Anxiety', 'Self-care']
+          && request.resource.data.summary is string
+          && request.resource.data.content is string
+          && request.resource.data.readTime is string
+        ));
+    }
+
+    // Counselling appointments are restricted to the student, assigned counsellor, and admins.
+    match /appointments/{appointmentId} {
+      allow create: if isNonAnonymous()
+        && isValidAppointment(request.resource.data)
+        && request.resource.data.id == appointmentId
+        && request.resource.data.studentId == request.auth.uid
+        && request.resource.data.status in ['pending', 'upcoming']
+        && (!('meetingLink' in request.resource.data) || request.resource.data.meetingLink == '');
+
+      allow read: if (isNonAnonymous() && resource.data.studentId == request.auth.uid)
+        || (isApprovedCounsellor() && resource.data.counsellorId == request.auth.uid)
+        || isAdmin();
+
+      allow update: if (
+        isNonAnonymous()
+        && resource.data.studentId == request.auth.uid
+        && resource.data.status in ['pending', 'upcoming', 'confirmed', 'rescheduled']
+        && isValidAppointment(request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['dateLabel', 'slotLabel', 'mode', 'status', 'updatedAt'])
+        && request.resource.data.status in ['rescheduled', 'cancelled']
+      ) || (
+        isApprovedCounsellor()
+        && resource.data.counsellorId == request.auth.uid
+        && isValidAppointment(request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'meetingLink', 'updatedAt'])
+        && request.resource.data.status in ['pending', 'confirmed', 'rescheduled', 'completed', 'cancelled']
+      ) || (
+        isAdmin()
+        && isValidAppointment(request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
+        && request.resource.data.status in ['pending', 'confirmed', 'rescheduled', 'completed', 'cancelled']
+      );
+
+      allow delete: if false;
+    }
+
+    // Participant-only authorized meeting links for online counselling sessions.
+    match /online_sessions/{appointmentId} {
+      allow read: if isNonAnonymous()
+        && request.auth.uid in resource.data.participantIds;
+
+      allow create, update: if isApprovedCounsellor()
+        && request.auth.uid in request.resource.data.participantIds
+        && request.resource.data.meetingLink is string
+        && isValidMeetingLink(request.resource.data.meetingLink)
+        && request.resource.data.meetingLink != '';
+
+      allow delete: if false;
+    }
+
+    // Campus wellness events are readable by signed-in users and managed by admins.
+    match /campus_events/{eventId} {
+      allow read: if isSignedIn();
+      allow create, update, delete: if isAdmin()
+        && (request.method == 'delete' || (
+          request.resource.data.keys().hasOnly(['id', 'title', 'location', 'dateLabel', 'category', 'description'])
+          && request.resource.data.title is string
+          && request.resource.data.location is string
+          && request.resource.data.dateLabel is string
+        ));
+    }
+
+    // Default deny for any unmatched collection or document.
+    match /{document=**} {
+      allow read, write: if false;
     }
   }
 }

@@ -1,4 +1,4 @@
-﻿import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../core/app_constants.dart';
 import '../models/mood_entry.dart';
@@ -123,6 +123,7 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
                   TextField(
                     controller: _noteController,
                     maxLines: 4,
+                    maxLength: 2000,
                     textCapitalization: TextCapitalization.sentences,
                     decoration: const InputDecoration(hintText: 'What is on your mind?'),
                   ),

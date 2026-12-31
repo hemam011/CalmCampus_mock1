@@ -4,10 +4,10 @@ import '../models/mood_entry.dart';
 import '../services/mood_storage_service.dart';
 
 class AppState extends ChangeNotifier {
-  AppState({MoodStorageService? storageService})
-      : _storageService = storageService ?? const MoodStorageService();
+  AppState({MoodRepository? repository})
+      : _repository = repository ?? const MoodStorageService();
 
-  final MoodStorageService _storageService;
+  final MoodRepository _repository;
 
   final List<MoodEntry> _entries = [];
   bool _isLoading = true;
@@ -20,7 +20,7 @@ class AppState extends ChangeNotifier {
   Future<void> load() async {
     _isLoading = true;
     notifyListeners();
-    final loaded = await _storageService.loadEntries();
+    final loaded = await _repository.loadEntries();
     _entries
       ..clear()
       ..addAll(loaded);
@@ -31,13 +31,13 @@ class AppState extends ChangeNotifier {
   Future<void> addEntry(MoodEntry entry) async {
     _entries.insert(0, entry);
     notifyListeners();
-    await _storageService.saveEntries(_entries);
+    await _repository.saveEntries(_entries);
   }
 
   Future<void> deleteEntry(String id) async {
     _entries.removeWhere((e) => e.id == id);
     notifyListeners();
-    await _storageService.saveEntries(_entries);
+    await _repository.saveEntries(_entries);
   }
 
   Map<String, int> get moodCounts {

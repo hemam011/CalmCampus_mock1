@@ -1,4 +1,4 @@
-﻿import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../core/app_constants.dart';
 import '../providers/app_state.dart';
@@ -68,7 +68,13 @@ class HistoryScreen extends StatelessWidget {
                                 ),
                                 IconButton(
                                   tooltip: 'Delete entry',
-                                  onPressed: () => AppStateScope.read(context).deleteEntry(entry.id),
+                                  onPressed: () async {
+                                    final messenger = ScaffoldMessenger.of(context);
+                                    await AppStateScope.read(context).deleteEntry(entry.id);
+                                    messenger.showSnackBar(
+                                      const SnackBar(content: Text('Check-in deleted.')),
+                                    );
+                                  },
                                   icon: const Icon(Icons.delete_outline_rounded),
                                 ),
                               ],

@@ -1,8 +1,9 @@
-﻿import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 
 import '../routes/app_routes.dart';
 import '../services/auth_service.dart';
+import 'profile_settings_screen.dart';
 
 class StudentShellScreen extends StatelessWidget {
   const StudentShellScreen({
@@ -31,6 +32,17 @@ class StudentShellScreen extends StatelessWidget {
       appBar: AppBar(
         title: const Text('Student space'),
         actions: [
+          IconButton(
+            tooltip: 'Profile & settings',
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const ProfileSettingsScreen(roleLabel: 'Student'),
+                ),
+              );
+            },
+            icon: const Icon(Icons.settings_outlined),
+          ),
           TextButton.icon(
             onPressed: () async {
               await onSwitchRole();

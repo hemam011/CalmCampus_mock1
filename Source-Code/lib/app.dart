@@ -1,8 +1,10 @@
-﻿import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 
 import 'core/app_constants.dart';
+import 'core/role_permissions.dart';
 import 'providers/app_state.dart';
+import 'providers/theme_controller.dart';
 import 'routes/app_routes.dart';
 import 'screens/admin_screen.dart';
 import 'screens/anonymous_screen.dart';
@@ -17,9 +19,11 @@ import 'screens/onboarding_screen.dart';
 import 'screens/role_selection_screen.dart';
 import 'screens/splash_screen.dart';
 import 'screens/student_shell_screen.dart';
+import 'services/anonymous_session_service.dart';
 import 'services/auth_service.dart';
 import 'services/firestore_service.dart';
 import 'services/session_service.dart';
+import 'services/student_mood_repository.dart';
 import 'theme/app_theme.dart';
 
 class CalmCampusApp extends StatefulWidget {
@@ -30,25 +34,25 @@ class CalmCampusApp extends StatefulWidget {
 }
 
 class _CalmCampusAppState extends State<CalmCampusApp> {
-  final AppState _appState = AppState();
+  final AppState _appState = AppState(repository: StudentMoodRepository());
+  final ThemeController _themeController = ThemeController();
   final SessionService _sessionService = SessionService();
+  final AnonymousSessionService _anonymousSessionService = AnonymousSessionService();
   late final GoRouter _router;
 
   Future<void> _authenticated(String role) async {
     await _sessionService.setOnboardingSeen();
     await _sessionService.setSelectedRole(role);
+    if (role == 'student') {
+      await _appState.load();
+    }
   }
 
   bool _isProtected(String location) {
     return location.startsWith(AppRoutes.student) ||
+        location == AppRoutes.anonymous ||
         location == AppRoutes.counsellor ||
         location == AppRoutes.admin;
-  }
-
-  String _loginFor(String location) {
-    if (location == AppRoutes.counsellor) return AppRoutes.counsellorLogin;
-    if (location == AppRoutes.admin) return AppRoutes.adminLogin;
-    return AppRoutes.studentLogin;
   }
 
   /// Verifies the signed-in Firestore profile before granting access to a role
@@ -62,41 +66,39 @@ class _CalmCampusAppState extends State<CalmCampusApp> {
     if (!auth.isAvailable || !firestore.isAvailable) return null;
 
     final user = auth.currentUser;
+    if (location == AppRoutes.anonymous) {
+      if (user == null || user.isAnonymous) return null;
+      await _sessionService.clearRole();
+      return AppRoutes.roleSelection;
+    }
+
     if (user == null || user.isAnonymous) {
       await _sessionService.clearRole();
-      return _loginFor(location);
+      return RolePolicy.loginRouteForLocation(location);
     }
 
     final profile = await firestore.fetchProfile(user.uid);
     if (profile == null) {
       await _sessionService.clearRole();
-      return _loginFor(location);
+      return RolePolicy.loginRouteForLocation(location);
     }
 
-    if (location == AppRoutes.counsellor) {
-      if (!profile.isCounsellor) {
-        await _sessionService.clearRole();
-        return _loginFor(location);
-      }
-      if (profile.isPending) return AppRoutes.counsellorPending;
-      if (!profile.isActive) {
-        await _sessionService.clearRole();
+    final role = AppRole.fromId(profile.role);
+    if (role == null) {
+      await _sessionService.clearRole();
+      return RolePolicy.loginRouteForLocation(location);
+    }
+
+    if (location == AppRoutes.counsellor && role == AppRole.counsellor && profile.isPending) {
+      return AppRoutes.counsellorPending;
+    }
+
+    if (!RolePolicy.canAccessLocation(role: role, location: location, isActive: profile.isActive)) {
+      await _sessionService.clearRole();
+      if (location == AppRoutes.counsellor && role == AppRole.counsellor) {
         return AppRoutes.counsellorPending;
       }
-      return null;
-    }
-
-    if (location == AppRoutes.admin) {
-      if (!profile.isAdmin || !profile.isActive) {
-        await _sessionService.clearRole();
-        return AppRoutes.adminLogin;
-      }
-      return null;
-    }
-
-    if (!profile.isStudent || !profile.isActive) {
-      await _sessionService.clearRole();
-      return _loginFor(location);
+      return RolePolicy.loginRouteForLocation(location);
     }
     return null;
   }
@@ -105,6 +107,7 @@ class _CalmCampusAppState extends State<CalmCampusApp> {
   void initState() {
     super.initState();
     _appState.load();
+    _themeController.load();
     _router = GoRouter(
       initialLocation: AppRoutes.splash,
       redirect: _verifyRoleAccess,
@@ -120,6 +123,7 @@ class _CalmCampusAppState extends State<CalmCampusApp> {
             onAnonymous: () async {
               await _sessionService.setOnboardingSeen();
               await _sessionService.setSelectedRole('anonymous');
+              await _anonymousSessionService.ensureAnonymousSession();
             },
           ),
         ),
@@ -190,7 +194,11 @@ class _CalmCampusAppState extends State<CalmCampusApp> {
             StatefulShellBranch(routes: [
               GoRoute(
                 path: AppRoutes.studentHome,
-                builder: (context, state) => DashboardScreen(onCheckIn: () => context.go(AppRoutes.studentCheckIn)),
+                builder: (context, state) => DashboardScreen(
+                  onCheckIn: () => context.go(AppRoutes.studentCheckIn),
+                  onOpenHistory: () => context.go(AppRoutes.studentHistory),
+                  onOpenResources: () => context.go(AppRoutes.studentResources),
+                ),
               ),
             ]),
             StatefulShellBranch(routes: [
@@ -206,7 +214,10 @@ class _CalmCampusAppState extends State<CalmCampusApp> {
         ),
         GoRoute(
           path: AppRoutes.anonymous,
-          builder: (context, state) => AnonymousScreen(onSwitchRole: _sessionService.clearRole),
+          builder: (context, state) => AnonymousScreen(
+            onSwitchRole: _sessionService.clearRole,
+            sessionService: _anonymousSessionService,
+          ),
         ),
         GoRoute(
           path: AppRoutes.counsellor,
@@ -223,21 +234,28 @@ class _CalmCampusAppState extends State<CalmCampusApp> {
   @override
   void dispose() {
     _appState.dispose();
+    _themeController.dispose();
     _router.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return AppStateScope(
-      notifier: _appState,
-      child: MaterialApp.router(
-        title: AppConstants.appName,
-        debugShowCheckedModeBanner: false,
-        theme: AppTheme.light,
-        darkTheme: AppTheme.dark,
-        themeMode: ThemeMode.system,
-        routerConfig: _router,
+    return ThemeControllerScope(
+      notifier: _themeController,
+      child: AnimatedBuilder(
+        animation: _themeController,
+        builder: (context, _) => AppStateScope(
+          notifier: _appState,
+          child: MaterialApp.router(
+            title: AppConstants.appName,
+            debugShowCheckedModeBanner: false,
+            theme: AppTheme.light,
+            darkTheme: AppTheme.dark,
+            themeMode: _themeController.mode,
+            routerConfig: _router,
+          ),
+        ),
       ),
     );
   }
