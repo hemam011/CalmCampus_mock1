@@ -3,10 +3,19 @@ import 'package:go_router/go_router.dart';
 
 import 'core/app_constants.dart';
 import 'providers/app_state.dart';
+import 'routes/app_routes.dart';
+import 'screens/admin_screen.dart';
+import 'screens/anonymous_screen.dart';
 import 'screens/calculator_screen.dart';
+import 'screens/counsellor_screen.dart';
 import 'screens/dashboard_screen.dart';
 import 'screens/guide_screen.dart';
 import 'screens/history_screen.dart';
+import 'screens/onboarding_screen.dart';
+import 'screens/role_selection_screen.dart';
+import 'screens/splash_screen.dart';
+import 'screens/student_shell_screen.dart';
+import 'services/session_service.dart';
 import 'theme/app_theme.dart';
 
 class CalmCampusApp extends StatefulWidget {
@@ -18,6 +27,7 @@ class CalmCampusApp extends StatefulWidget {
 
 class _CalmCampusAppState extends State<CalmCampusApp> {
   final AppState _appState = AppState();
+  final SessionService _sessionService = SessionService();
   late final GoRouter _router;
 
   @override
@@ -25,24 +35,59 @@ class _CalmCampusAppState extends State<CalmCampusApp> {
     super.initState();
     _appState.load();
     _router = GoRouter(
-      initialLocation: '/',
+      initialLocation: AppRoutes.splash,
       routes: [
+        GoRoute(
+          path: AppRoutes.splash,
+          builder: (context, state) => SplashScreen(sessionService: _sessionService),
+        ),
+        GoRoute(
+          path: AppRoutes.onboarding,
+          builder: (context, state) => OnboardingScreen(onComplete: _sessionService.setOnboardingSeen),
+        ),
+        GoRoute(
+          path: AppRoutes.roleSelection,
+          builder: (context, state) => RoleSelectionScreen(
+            onSelectRole: (role, _) async {
+              await _sessionService.setOnboardingSeen();
+              await _sessionService.setSelectedRole(role);
+            },
+          ),
+        ),
         StatefulShellRoute.indexedStack(
-          builder: (context, state, navigationShell) => _AppShell(navigationShell: navigationShell),
+          builder: (context, state, navigationShell) => StudentShellScreen(
+            navigationShell: navigationShell,
+            onSwitchRole: _sessionService.clearRole,
+          ),
           branches: [
             StatefulShellBranch(routes: [
-              GoRoute(path: '/', builder: (context, state) => DashboardScreen(onCheckIn: () => context.go('/check-in'))),
+              GoRoute(
+                path: AppRoutes.studentHome,
+                builder: (context, state) => DashboardScreen(onCheckIn: () => context.go(AppRoutes.studentCheckIn)),
+              ),
             ]),
             StatefulShellBranch(routes: [
-              GoRoute(path: '/check-in', builder: (context, state) => const CalculatorScreen()),
+              GoRoute(path: AppRoutes.studentCheckIn, builder: (context, state) => const CalculatorScreen()),
             ]),
             StatefulShellBranch(routes: [
-              GoRoute(path: '/history', builder: (context, state) => const HistoryScreen()),
+              GoRoute(path: AppRoutes.studentHistory, builder: (context, state) => const HistoryScreen()),
             ]),
             StatefulShellBranch(routes: [
-              GoRoute(path: '/resources', builder: (context, state) => const GuideScreen()),
+              GoRoute(path: AppRoutes.studentResources, builder: (context, state) => const GuideScreen()),
             ]),
           ],
+        ),
+        GoRoute(
+          path: AppRoutes.anonymous,
+          builder: (context, state) => AnonymousScreen(onSwitchRole: _sessionService.clearRole),
+        ),
+        GoRoute(
+          path: AppRoutes.counsellor,
+          builder: (context, state) => CounsellorScreen(onSwitchRole: _sessionService.clearRole),
+        ),
+        GoRoute(
+          path: AppRoutes.admin,
+          builder: (context, state) => AdminScreen(onSwitchRole: _sessionService.clearRole),
         ),
       ],
     );
@@ -66,33 +111,6 @@ class _CalmCampusAppState extends State<CalmCampusApp> {
         darkTheme: AppTheme.dark,
         themeMode: ThemeMode.system,
         routerConfig: _router,
-      ),
-    );
-  }
-}
-
-class _AppShell extends StatelessWidget {
-  const _AppShell({required this.navigationShell});
-
-  final StatefulNavigationShell navigationShell;
-
-  void _onTap(int index) {
-    navigationShell.goBranch(index, initialLocation: index == navigationShell.currentIndex);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      body: navigationShell,
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: navigationShell.currentIndex,
-        onDestinationSelected: _onTap,
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Home'),
-          NavigationDestination(icon: Icon(Icons.favorite_outline), selectedIcon: Icon(Icons.favorite), label: 'Check-in'),
-          NavigationDestination(icon: Icon(Icons.history_outlined), selectedIcon: Icon(Icons.history), label: 'History'),
-          NavigationDestination(icon: Icon(Icons.self_improvement_outlined), selectedIcon: Icon(Icons.self_improvement), label: 'Resources'),
-        ],
       ),
     );
   }

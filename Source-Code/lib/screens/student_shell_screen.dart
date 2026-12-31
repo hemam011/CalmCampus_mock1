@@ -1,0 +1,46 @@
+﻿import 'package:material_ui/material_ui.dart';
+import 'package:go_router/go_router.dart';
+
+import '../routes/app_routes.dart';
+
+class StudentShellScreen extends StatelessWidget {
+  const StudentShellScreen({super.key, required this.navigationShell, required this.onSwitchRole});
+
+  final StatefulNavigationShell navigationShell;
+  final Future<void> Function() onSwitchRole;
+
+  void _onTap(int index) {
+    navigationShell.goBranch(index, initialLocation: index == navigationShell.currentIndex);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Student space'),
+        actions: [
+          TextButton.icon(
+            onPressed: () async {
+              await onSwitchRole();
+              if (context.mounted) context.go(AppRoutes.roleSelection);
+            },
+            icon: const Icon(Icons.swap_horiz_rounded),
+            label: const Text('Switch role'),
+          ),
+          const SizedBox(width: 8),
+        ],
+      ),
+      body: navigationShell,
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: navigationShell.currentIndex,
+        onDestinationSelected: _onTap,
+        destinations: const [
+          NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Home'),
+          NavigationDestination(icon: Icon(Icons.favorite_outline), selectedIcon: Icon(Icons.favorite), label: 'Check-in'),
+          NavigationDestination(icon: Icon(Icons.history_outlined), selectedIcon: Icon(Icons.history), label: 'History'),
+          NavigationDestination(icon: Icon(Icons.self_improvement_outlined), selectedIcon: Icon(Icons.self_improvement), label: 'Resources'),
+        ],
+      ),
+    );
+  }
+}
