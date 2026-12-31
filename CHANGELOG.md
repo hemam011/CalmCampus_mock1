@@ -4,6 +4,23 @@ All notable commit-by-commit progressions for this project are documented in thi
 
 ---
 
+## [41d886f] - 2026-12-31 17:45:00 IST
+
+- **Progression**: `41d886f`
+- **New Commit Hash**: `41d886f`
+- **Timestamp (IST)**: 2026-12-31 17:45:00 IST
+- **Commit Message**: `docs(release): document APK and web build outputs`
+
+### Progression Summary
+Updated the project README with CalmCampus setup, validation, and release instructions.
+Documented the generated Android APK and web build locations.
+Added release artifact details while keeping the APK out of Git source control.
+
+### Keylogger Report
+Keylogger log contents were not accessed for this commit.
+
+---
+
 ## [a2b4a70] - 2026-12-10 23:51:22 IST
 
 - **Progression**: `a46535e` --> `57bde24` --> `a2b4a70`
