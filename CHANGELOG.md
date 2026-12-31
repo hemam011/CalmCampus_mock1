@@ -4,6 +4,26 @@ All notable commit-by-commit progressions for this project are documented in thi
 
 ---
 
+## [b125792] - 2026-12-31 18:33:42 IST
+
+- **Progression**: `41d886f` --> `9579b6c` --> `b125792`
+- **Old Commit Hash**: `41d886f`
+- **New Commit Hash**: `b125792`
+- **Timestamp (IST)**: 2026-12-31 18:33:42 IST
+- **Commit Message**: `feat(app): publish CalmCampus features and release APK`
+
+### Progression Summary
+Added student, counsellor, administrator, and anonymous wellness workflows with appointment and mood features.
+Expanded the Firebase services, Firestore rules, documentation, and app tests.
+Added the 56.5 MB CalmCampus release APK; the existing app-shell screenshot remains tracked.
+
+### Keylogger Report
+The Windows keylogger directory contains executables, supporting files, and captured logs.
+Those keylogger files and logs were excluded from this commit.
+Log contents were not accessed or compared with the app changes.
+
+---
+
 ## [41d886f] - 2026-12-31 17:45:00 IST
 
 - **Progression**: `41d886f`
